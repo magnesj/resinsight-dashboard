@@ -23,6 +23,12 @@ function ago(iso) {
   return `${Math.round(hours / 24)} d ago`;
 }
 
+function formatDate(iso) {
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
+}
+
 // Link only http(s) URLs coming from the data file
 function link(text, url) {
   return /^https:\/\//.test(url || "") ? el("a", { href: url, target: "_blank", rel: "noopener" }, text) : text;
@@ -85,7 +91,7 @@ function releasesSection(data) {
   const releaseCard = el("div", { class: "card success" },
     el("h3", {}, "Latest public release"),
     release.tag ? el("div", {}, link(release.tag, release.url)) : el("div", { class: "muted" }, release.error || "unknown"),
-    el("div", { class: "muted" }, release.published_at ? new Date(release.published_at).toLocaleDateString() : ""));
+    el("div", { class: "muted" }, release.published_at ? formatDate(release.published_at) : ""));
 
   const nightlyCard = el("div", { class: `card ${nightlyStatus}` },
     el("h3", {}, link("Nightly binaries (dev-latest)", nightly.url)),
