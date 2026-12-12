@@ -56,6 +56,14 @@ TEST_RESULT_WORKFLOWS = [
 TEST_ARTIFACT_PREFIXES = ("gtest-results-", "pytest-results-")
 MAX_FAILED_TESTS = 50
 
+# Nightly performance tests on a dedicated machine. The run uploads the artifact
+# "performance-result" containing verdict.json (see docs/performance-testing.md in OPM/ResInsight)
+PERF_WORKFLOW = ("Performance tests (nightly)", "performance-tests.yml")
+PERF_ARTIFACT = "performance-result"
+PERF_VERDICT = "verdict.json"
+PERF_STALE_HOURS = 48
+MAX_PERF_ROWS = 20
+
 
 def now():
     return datetime.now(timezone.utc)
@@ -262,6 +270,74 @@ def collect_test_results():
     return [safe(workflow_test_results, MAIN_REPO, name, workflow_file) for name, workflow_file in TEST_RESULT_WORKFLOWS]
 
 
+def perf_row(row):
+    return {
+        "id": row["id"],
+        "unit": row.get("unit", ""),
+        "current": row.get("current"),
+        "baseline": row.get("baseline"),
+        "change": row.get("change"),
+    }
+
+
+def parse_perf_verdict(verdict):
+    return {
+        "commit": (verdict.get("commit") or "")[:8],
+        "machine": verdict.get("machine", ""),
+        "threshold": verdict.get("threshold"),
+        "regressions": [perf_row(r) for r in verdict.get("regressions", [])][:MAX_PERF_ROWS],
+        "regression_count": len(verdict.get("regressions", [])),
+        "improvement_count": len(verdict.get("improvements", [])),
+        "unconfirmed_count": len(verdict.get("unconfirmed", [])),
+        "metric_count": len(verdict.get("rows", [])),
+        "failed_tests": verdict.get("failed_tests", [])[:MAX_FAILED_TESTS],
+    }
+
+
+def latest_perf_verdict(repo, workflow_file, branch=BRANCH):
+    """Parse verdict.json from the newest completed run that uploaded the result artifact."""
+    runs = get(
+        f"/repos/{repo}/actions/workflows/{workflow_file}/runs",
+        branch=branch,
+        per_page=10,
+        status="completed",
+    )["workflow_runs"]
+    for run in runs:
+        artifacts = [
+            a
+            for a in get(f"/repos/{repo}/actions/runs/{run['id']}/artifacts", per_page=100)["artifacts"]
+            if a["name"] == PERF_ARTIFACT and not a["expired"]
+        ]
+        if not artifacts:
+            continue
+        with zipfile.ZipFile(io.BytesIO(download_artifact(repo, artifacts[0]["id"]))) as archive:
+            if PERF_VERDICT not in archive.namelist():
+                continue
+            verdict = json.loads(archive.read(PERF_VERDICT))
+        return run, parse_perf_verdict(verdict)
+    raise RuntimeError("no performance verdict in recent runs")
+
+
+def collect_performance():
+    name, workflow_file = PERF_WORKFLOW
+    entry = workflow_status(MAIN_REPO, name, workflow_file)
+    if entry["status"] == "unknown" and "error" in entry:
+        return entry
+
+    try:
+        run, details = latest_perf_verdict(MAIN_REPO, workflow_file)
+        entry["result"] = details
+        entry["result"]["url"] = run["html_url"]
+        entry["result"]["updated_at"] = run["updated_at"]
+    except Exception as exc:  # noqa: BLE001 - the run status is still useful without details
+        entry["result_error"] = str(exc)
+        return entry
+
+    if entry["status"] in ("success", "running") and (details["regression_count"] or details["failed_tests"]):
+        entry["status"] = "regression"
+    return entry
+
+
 def collect_head():
     commit = get(f"/repos/{MAIN_REPO}/commits/{BRANCH}")
     return {
@@ -312,13 +388,27 @@ def collect_visual_tests():
     return entry
 
 
-def overall_status(builds, nightly, test_results=()):
+def performance_needs_attention(performance):
+    """Regressions, a failed run or a stale nightly run. Never red: build health decides that."""
+    if not performance:
+        return False
+    if performance.get("status") in ("failure", "regression"):
+        return True
+    return performance.get("age_hours") is not None and performance["age_hours"] > PERF_STALE_HOURS
+
+
+def overall_status(builds, nightly, test_results=(), performance=None):
     statuses = [b.get("last_finished", {}).get("status", b["status"]) for b in builds]
     if "failure" in statuses or any(t.get("status") == "failure" for t in test_results):
         return "red"
     if any(b.get("age_hours") is not None and b["age_hours"] > STALE_HOURS for b in builds):
         return "red"
-    if nightly.get("status") == "stale" or "unknown" in statuses or "cancelled" in statuses:
+    if (
+        nightly.get("status") == "stale"
+        or "unknown" in statuses
+        or "cancelled" in statuses
+        or performance_needs_attention(performance)
+    ):
         return "amber"
     return "green"
 
@@ -326,6 +416,7 @@ def overall_status(builds, nightly, test_results=()):
 def main(out_path):
     builds = collect_workflows("builds")
     nightly = safe(collect_nightly_binaries)
+    performance = safe(collect_performance)
     status = {
         "generated_at": now().isoformat(timespec="seconds"),
         "branch": BRANCH,
@@ -333,6 +424,7 @@ def main(out_path):
         "builds": builds,
         "tests": collect_workflows("tests") + [safe(collect_visual_tests)],
         "test_results": collect_test_results(),
+        "performance": performance,
         "quality": collect_workflows("quality"),
         "release": safe(collect_latest_release),
         "nightly": nightly,
@@ -349,7 +441,7 @@ def main(out_path):
             {"name": "Dashboard source", "url": f"https://github.com/{DASHBOARD_REPO}"},
         ],
     }
-    status["overall"] = overall_status(builds, nightly, status["test_results"])
+    status["overall"] = overall_status(builds, nightly, status["test_results"], performance)
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)

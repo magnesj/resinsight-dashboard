@@ -79,6 +79,37 @@ function testResultCard(w) {
   return card;
 }
 
+function formatPerfValue(value, unit) {
+  if (value == null) return "n/a";
+  return unit === "s" ? `${value.toFixed(2)} s` : `${value.toFixed(0)} ${unit || ""}`.trim();
+}
+
+function performanceCard(w) {
+  const card = workflowCard(w);
+  if (w.result_error) card.append(el("div", { class: "muted" }, w.result_error));
+  const result = w.result;
+  if (!result) return card;
+
+  const parts = [`${result.metric_count} metrics`, `${result.regression_count} regressions`];
+  if (result.improvement_count) parts.push(`${result.improvement_count} improvements`);
+  if (result.unconfirmed_count) parts.push(`${result.unconfirmed_count} unconfirmed`);
+  const where = [result.machine, result.commit].filter(Boolean).join(" · ");
+  card.append(el("div", { class: "muted" }, link(`Last result ${ago(result.updated_at)}`, result.url), where ? ` · ${where}` : ""));
+  card.append(el("div", { class: "muted" }, parts.join(", ")));
+
+  const list = el("ul", { class: "jobs" });
+  for (const row of result.regressions || []) {
+    const change = row.change == null ? "" : ` (+${(row.change * 100).toFixed(0)} %)`;
+    list.append(el("li", {}, el("span", { class: "dot failure" }),
+      `${row.id}: ${formatPerfValue(row.current, row.unit)} vs ${formatPerfValue(row.baseline, row.unit)}${change}`));
+  }
+  for (const test of result.failed_tests || []) {
+    list.append(el("li", {}, el("span", { class: "dot failure" }), `failed: ${test}`));
+  }
+  if (list.children.length) card.append(list);
+  return card;
+}
+
 function fill(id, workflows) {
   $(id).replaceChildren(...workflows.map(workflowCard));
 }
@@ -133,6 +164,7 @@ async function main() {
   fill("builds", data.builds || []);
   fill("tests", data.tests || []);
   $("test-results").replaceChildren(...(data.test_results || []).map(testResultCard));
+  $("performance").replaceChildren(...(data.performance ? [performanceCard(data.performance)] : []));
   fill("quality", data.quality || []);
   releasesSection(data);
   $("links").replaceChildren(...(data.links || []).map((l) => el("li", {}, link(l.name, l.url))));

@@ -1,7 +1,7 @@
 # ResInsight development dashboard (prototype)
 
 Static page showing the health of ResInsight `dev`: build matrix, test workflows,
-nightly binaries, latest release, code-quality workflows and links.
+nightly binaries, nightly performance tests, latest release, code-quality workflows and links.
 Plan: https://github.com/magnesj/ResInsight/issues/1208
 
 ## How it works
@@ -23,7 +23,10 @@ py -m http.server 8000 --directory site   # open http://localhost:8000
 ## Status rules
 
 - Overall **red**: any build workflow failed, any gtest/pytest report has failures, or latest build run is older than 36 h.
-- **amber**: nightly binaries (`dev-latest`) older than 36 h, or a source is unknown/cancelled.
+- **amber**: nightly binaries (`dev-latest`) older than 36 h, a source is unknown/cancelled, or the
+  nightly performance tests (`performance-tests.yml`) failed, report regressions/failed tests, or are older than 48 h.
+- Performance details are read from `verdict.json` in the `performance-result` artifact (needs a token).
+  Without it the card only shows the workflow run status.
 - Workflows are resolved by file name (see `WORKFLOWS` in `collector/collect.py`).
 
 ## Next steps (from the plan)
