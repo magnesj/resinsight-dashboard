@@ -39,3 +39,12 @@ ul { padding-left: 1.1rem; margin: .25rem 0 0; }
 .links { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; padding: 0; }
 .links a { display: block; padding: .3rem .7rem; border: 1px solid var(--border);
   border-radius: 6px; text-decoration: none; background: var(--card); }
+.chart { width: 100%; height: auto; margin-top: .25rem; }
+.chart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: .75rem; }
+.metric-test { overflow-wrap: anywhere; }
+.chart .grid { stroke: var(--border); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 10px; }
+.chart .line { fill: none; stroke: var(--green); stroke-width: 1.5; }
+.chart .point { fill: var(--green); }
+.chart .point:hover { fill: var(--amber); }
+header a { text-decoration: none; }

@@ -61,6 +61,11 @@ MAX_FAILED_TESTS = 50
 PERF_WORKFLOW = ("Performance tests (nightly)", "performance-tests.yml")
 PERF_ARTIFACT = "performance-result"
 PERF_VERDICT = "verdict.json"
+PERF_RESULT = "result.json"
+PERF_HISTORY_FILE = "perf-history.json"
+# Pages does not persist files between deploys, so history is merged into the published copy
+PERF_HISTORY_URL = "https://magnesj.github.io/resinsight-dashboard/data/" + PERF_HISTORY_FILE
+MAX_PERF_HISTORY = 365
 PERF_STALE_HOURS = 48
 MAX_PERF_ROWS = 20
 
@@ -364,6 +369,75 @@ def collect_runners():
     return {"status": status, "url": RUNNERS_URL, "runners": entries}
 
 
+def load_perf_history(path):
+    """Previous history: the local file if present, otherwise the published copy. Empty on failure."""
+    try:
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+        with urllib.request.urlopen(PERF_HISTORY_URL, timeout=30) as response:
+            return json.load(response)
+    except Exception:  # noqa: BLE001 - first run or Pages not yet deployed
+        return {}
+
+
+def perf_history_point(run, result):
+    return {
+        "run_id": run["id"],
+        "timestamp": result.get("timestamp") or run["created_at"],
+        "commit": (result.get("commit") or run["head_sha"])[:8],
+        "url": run["html_url"],
+        "metrics": {
+            metric_id: {"unit": m.get("unit", ""), "value": m["value"]}
+            for metric_id, m in result.get("metrics", {}).items()
+            if m.get("value") is not None
+        },
+    }
+
+
+def collect_perf_history(path, repo=MAIN_REPO, workflow_file=PERF_WORKFLOW[1], branch=BRANCH):
+    """Merge result.json of new performance runs into the stored history (one point per run)."""
+    history = load_perf_history(path)
+    points = {p["run_id"]: p for p in history.get("points", [])}
+    checked = set(history.get("checked", []))
+    runs = get(
+        f"/repos/{repo}/actions/workflows/{workflow_file}/runs",
+        branch=branch,
+        per_page=100,
+        status="completed",
+    )["workflow_runs"]
+    errors = []
+    for run in runs:
+        if run["id"] in checked or run["id"] in points:
+            continue
+        try:
+            artifacts = [
+                a
+                for a in get(f"/repos/{repo}/actions/runs/{run['id']}/artifacts", per_page=100)["artifacts"]
+                if a["name"] == PERF_ARTIFACT and not a["expired"]
+            ]
+            if not artifacts:
+                checked.add(run["id"])
+                continue
+            with zipfile.ZipFile(io.BytesIO(download_artifact(repo, artifacts[0]["id"]))) as archive:
+                if PERF_RESULT not in archive.namelist():
+                    checked.add(run["id"])
+                    continue
+                points[run["id"]] = perf_history_point(run, json.loads(archive.read(PERF_RESULT)))
+        except Exception as exc:  # noqa: BLE001 - retried on the next collection
+            errors.append(f"run {run['id']}: {exc}")
+
+    ordered = sorted(points.values(), key=lambda p: p["timestamp"])[-MAX_PERF_HISTORY:]
+    kept_ids = {p["run_id"] for p in ordered}
+    result = {
+        "generated_at": now().isoformat(timespec="seconds"),
+        "points": ordered,
+        "checked": sorted(checked - kept_ids)[-MAX_PERF_HISTORY:],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, separators=(",", ":")) + "\n", encoding="utf-8")
+    return errors
+
+
 def collect_head():
     commit = get(f"/repos/{MAIN_REPO}/commits/{BRANCH}")
     return {
@@ -445,6 +519,10 @@ def main(out_path):
     nightly = safe(collect_nightly_binaries)
     performance = safe(collect_performance)
     runners = safe(collect_runners)
+    history_path = Path(out_path).parent / PERF_HISTORY_FILE
+    history_errors = safe(collect_perf_history, history_path)
+    if isinstance(history_errors, dict) or history_errors:
+        print(f"performance history: {history_errors}", file=sys.stderr)
     status = {
         "generated_at": now().isoformat(timespec="seconds"),
         "branch": BRANCH,

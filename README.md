@@ -30,6 +30,10 @@ py -m http.server 8000 --directory site   # open http://localhost:8000
   repository **Administration: read** (fine-grained PAT) or admin access. Without it the runners card shows `unknown`.
 - Performance details are read from `verdict.json` in the `performance-result` artifact (needs a token).
   Without it the card only shows the workflow run status.
+- `site/performance.html` plots one curve per performance metric. The collector reads `result.json` from the
+  `performance-result` artifact of each new run and appends it to `data/perf-history.json`. Pages does not persist
+  files, so the collector starts from the previously published copy (falling back to the artifacts still available)
+  and keeps the newest 365 runs.
 - Workflows are resolved by file name (see `WORKFLOWS` in `collector/collect.py`).
 
 ## Next steps (from the plan)
