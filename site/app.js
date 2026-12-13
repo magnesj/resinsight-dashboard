@@ -110,6 +110,26 @@ function performanceCard(w) {
   return card;
 }
 
+function runnersCards(runners) {
+  if (!runners) return [];
+  if (!Array.isArray(runners.runners)) {
+    const status = runners.status || "unknown";
+    return [el("div", { class: `card ${status}` },
+      el("h3", {}, link("Self-hosted runners", runners.url)),
+      el("span", { class: `badge ${status}` }, status),
+      runners.error ? el("div", { class: "muted" }, runners.error) : null)];
+  }
+  return runners.runners.map((r) => {
+    const label = r.status === "success" ? "online" : "offline";
+    const state = r.status === "success" ? (r.busy ? "busy" : "idle") : "";
+    return el("div", { class: `card ${r.status}` },
+      el("h3", {}, link(r.name, runners.url)),
+      el("span", { class: `badge ${r.status}` }, label),
+      el("div", { class: "muted" }, [r.os, state].filter(Boolean).join(" · ")),
+      r.labels && r.labels.length ? el("div", { class: "muted" }, r.labels.join(", ")) : null);
+  });
+}
+
 function fill(id, workflows) {
   $(id).replaceChildren(...workflows.map(workflowCard));
 }
@@ -165,6 +185,7 @@ async function main() {
   fill("tests", data.tests || []);
   $("test-results").replaceChildren(...(data.test_results || []).map(testResultCard));
   $("performance").replaceChildren(...(data.performance ? [performanceCard(data.performance)] : []));
+  $("runners").replaceChildren(...runnersCards(data.runners));
   fill("quality", data.quality || []);
   releasesSection(data);
   $("links").replaceChildren(...(data.links || []).map((l) => el("li", {}, link(l.name, l.url))));

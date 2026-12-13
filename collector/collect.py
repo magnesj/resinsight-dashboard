@@ -64,6 +64,8 @@ PERF_VERDICT = "verdict.json"
 PERF_STALE_HOURS = 48
 MAX_PERF_ROWS = 20
 
+RUNNERS_URL = f"https://github.com/{MAIN_REPO}/settings/actions/runners"
+
 
 def now():
     return datetime.now(timezone.utc)
@@ -338,6 +340,30 @@ def collect_performance():
     return entry
 
 
+def collect_runners():
+    """Self-hosted runners (Jenkins builders). The API needs a token with admin access to the repository."""
+    runners = get(f"/repos/{MAIN_REPO}/actions/runners", per_page=100)["runners"]
+    entries = [
+        {
+            "name": r["name"],
+            "os": r.get("os", ""),
+            "status": "success" if r["status"] == "online" else "offline",
+            "busy": bool(r.get("busy")),
+            "labels": [
+                label["name"] for label in r.get("labels", []) if label.get("type") == "custom"
+            ],
+        }
+        for r in runners
+    ]
+    if not entries:
+        status = "unknown"
+    elif all(r["status"] == "success" for r in entries):
+        status = "success"
+    else:
+        status = "offline"
+    return {"status": status, "url": RUNNERS_URL, "runners": entries}
+
+
 def collect_head():
     commit = get(f"/repos/{MAIN_REPO}/commits/{BRANCH}")
     return {
@@ -397,7 +423,7 @@ def performance_needs_attention(performance):
     return performance.get("age_hours") is not None and performance["age_hours"] > PERF_STALE_HOURS
 
 
-def overall_status(builds, nightly, test_results=(), performance=None):
+def overall_status(builds, nightly, test_results=(), performance=None, runners=None):
     statuses = [b.get("last_finished", {}).get("status", b["status"]) for b in builds]
     if "failure" in statuses or any(t.get("status") == "failure" for t in test_results):
         return "red"
@@ -408,6 +434,7 @@ def overall_status(builds, nightly, test_results=(), performance=None):
         or "unknown" in statuses
         or "cancelled" in statuses
         or performance_needs_attention(performance)
+        or (runners or {}).get("status") == "offline"
     ):
         return "amber"
     return "green"
@@ -417,6 +444,7 @@ def main(out_path):
     builds = collect_workflows("builds")
     nightly = safe(collect_nightly_binaries)
     performance = safe(collect_performance)
+    runners = safe(collect_runners)
     status = {
         "generated_at": now().isoformat(timespec="seconds"),
         "branch": BRANCH,
@@ -425,6 +453,7 @@ def main(out_path):
         "tests": collect_workflows("tests") + [safe(collect_visual_tests)],
         "test_results": collect_test_results(),
         "performance": performance,
+        "runners": runners,
         "quality": collect_workflows("quality"),
         "release": safe(collect_latest_release),
         "nightly": nightly,
@@ -441,7 +470,7 @@ def main(out_path):
             {"name": "Dashboard source", "url": f"https://github.com/{DASHBOARD_REPO}"},
         ],
     }
-    status["overall"] = overall_status(builds, nightly, status["test_results"], performance)
+    status["overall"] = overall_status(builds, nightly, status["test_results"], performance, runners)
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)

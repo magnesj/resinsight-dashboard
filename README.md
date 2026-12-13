@@ -24,7 +24,10 @@ py -m http.server 8000 --directory site   # open http://localhost:8000
 
 - Overall **red**: any build workflow failed, any gtest/pytest report has failures, or latest build run is older than 36 h.
 - **amber**: nightly binaries (`dev-latest`) older than 36 h, a source is unknown/cancelled, or the
-  nightly performance tests (`performance-tests.yml`) failed, report regressions/failed tests, or are older than 48 h.
+  nightly performance tests (`performance-tests.yml`) failed, report regressions/failed tests, or are older than 48 h,
+  or a self-hosted runner (e.g. the Jenkins perf builder) is offline.
+- Runner status comes from `/repos/OPM/ResInsight/actions/runners`, which needs a token with
+  repository **Administration: read** (fine-grained PAT) or admin access. Without it the runners card shows `unknown`.
 - Performance details are read from `verdict.json` in the `performance-result` artifact (needs a token).
   Without it the card only shows the workflow run status.
 - Workflows are resolved by file name (see `WORKFLOWS` in `collector/collect.py`).
