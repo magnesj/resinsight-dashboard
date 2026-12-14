@@ -2,7 +2,8 @@ name: Update dashboard
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    # Off-peak minutes: GitHub drops scheduled runs at :00 and :30 under load
+    - cron: "11,41 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
