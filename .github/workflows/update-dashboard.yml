@@ -9,6 +9,7 @@ on:
     branches: [main]
 
 permissions:
+  actions: write
   contents: read
   pages: write
   id-token: write
@@ -45,3 +46,18 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # GitHub throttles 'schedule' triggers on this repo to roughly one run every 8 hours, so the
+  # workflow re-dispatches itself. A newer run cancels this one via the 'pages' concurrency group
+  # (so only one chain is alive); 'schedule' is kept as a fallback to restart a broken chain.
+  next:
+    needs: [build, deploy]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait, then trigger the next update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 1500
+          gh workflow run update-dashboard.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

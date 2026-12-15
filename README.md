@@ -9,8 +9,10 @@ Plan: https://github.com/magnesj/ResInsight/issues/1208
 1. `collector/collect.py` (Python stdlib only) queries the GitHub API and writes
    `site/data/status.json`. Each source is isolated; a failing one shows as `unknown`.
 2. `site/` is a static page (plain HTML/CSS/JS) that renders `status.json`.
-3. `.github/workflows/update-dashboard.yml` runs the collector every 30 min and deploys
-   `site/` to GitHub Pages (no data is committed).
+3. `.github/workflows/update-dashboard.yml` runs the collector and deploys
+   `site/` to GitHub Pages (no data is committed). GitHub throttles `schedule` triggers to about one run
+   every 8 hours, so each run ends with a `next` job that waits 25 min and re-dispatches the workflow;
+   the `schedule` trigger only serves to restart the chain if it breaks.
 
 ## Run locally
 
